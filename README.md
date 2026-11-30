@@ -63,6 +63,7 @@ jobs:
         **/*.go
         go.mod
         go.sum
+        mise.toml
         .golangci-lint-version
 ```
 

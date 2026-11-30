@@ -4,8 +4,8 @@ name: CI (Go)
 # with the race detector, a vulnerability scan and a build. Repos call it from a thin
 # wrapper, so a fix here lands everywhere at once.
 #
-# go.mod is the source of truth for the Go version. golangci-lint and govulncheck are
-# run with `go run <pkg>@<version>` rather than downloaded as binaries: a linter built
+# go.mod is the source of truth for the Go version, and mise.toml for golangci-lint's when
+# it pins one. golangci-lint and govulncheck are run with `go run <pkg>@<version>` rather than downloaded as binaries: a linter built
 # with an older Go than the code it reads refuses to run, and building it with the
 # module's own toolchain rules that out. The Go checksum database verifies what is
 # fetched, and the same command works on a developer's machine, so local and CI
@@ -32,15 +32,24 @@ on:
         type: string
         required: false
         default: go.mod
+      mise-file:
+        description: >-
+          mise config, relative to working-directory. When it pins golangci-lint, that version
+          is the one used, so a repo that pins its tools in mise has a single pin. Read before
+          golangci-lint-version-file. Empty to disable.
+        type: string
+        required: false
+        default: mise.toml
       golangci-lint-version-file:
         description: >-
           File holding the golangci-lint version (for example v2.14.0), relative to
-          working-directory, so local runs and CI share one pin. Empty to disable.
+          working-directory, so local runs and CI share one pin. Used when mise-file does not
+          pin golangci-lint. Empty to disable.
         type: string
         required: false
         default: .golangci-lint-version
       golangci-lint-version:
-        description: golangci-lint version, used when golangci-lint-version-file does not exist.
+        description: golangci-lint version, used when neither mise-file nor golangci-lint-version-file names one.
         type: string
         required: false
         default: v2.14.0
@@ -122,21 +131,51 @@ jobs:
           cache-dependency-path: |
             ${{ inputs.working-directory }}/go.sum
             ${{ inputs.working-directory }}/go.mod
+            ${{ inputs.working-directory }}/${{ inputs.mise-file || 'go.mod' }}
             ${{ inputs.working-directory }}/${{ inputs.golangci-lint-version-file || 'go.mod' }}
 
-      # One file is the source of truth for the linter version, shared with the
-      # repo's Makefile. The input is the fallback.
+      # One pin is the source of truth for the linter version, shared with the repo's local
+      # runs: the one in mise.toml, else the version file, else the input. A mise.toml that
+      # lists golangci-lint with a range or `latest` is an error, not a guess, so CI never
+      # lints with a version the repo did not choose.
       - name: Resolve the golangci-lint version
         id: lint
         if: steps.changes.outputs.changed == 'true'
         env:
+          MISE_FILE: ${{ inputs.mise-file }}
           VERSION_FILE: ${{ inputs.golangci-lint-version-file }}
           FALLBACK: ${{ inputs.golangci-lint-version }}
         run: |
-          if [ -n "${VERSION_FILE}" ] && [ -f "${VERSION_FILE}" ]; then
+          version=""
+          if [ -n "${MISE_FILE}" ] && [ -f "${MISE_FILE}" ]; then
+            version="$(python3 -I - "${MISE_FILE}" <<'PY'
+          import re, sys, tomllib
+
+          path = sys.argv[1]
+          with open(path, "rb") as f:
+              tools = tomllib.load(f).get("tools", {})
+          for name in ("golangci-lint", "aqua:golangci/golangci-lint",
+                       "github:golangci/golangci-lint", "ubi:golangci/golangci-lint"):
+              if name not in tools:
+                  continue
+              value = tools[name]
+              if isinstance(value, list):
+                  value = value[0] if value else None
+              if isinstance(value, dict):
+                  value = value.get("version")
+              if not isinstance(value, str) or not re.fullmatch(r"v?\d+\.\d+\.\d+", value):
+                  sys.exit(f"{path} pins {name} as {value!r}; pin an exact version such as 2.14.0")
+              print(value if value.startswith("v") else "v" + value)
+              break
+          PY
+            )" || exit 1
+            [ -n "${version}" ] && echo "Using ${MISE_FILE}: ${version}"
+          fi
+          if [ -z "${version}" ] && [ -n "${VERSION_FILE}" ] && [ -f "${VERSION_FILE}" ]; then
             version="$(tr -d '[:space:]' < "${VERSION_FILE}")"
             echo "Using ${VERSION_FILE}: ${version}"
-          else
+          fi
+          if [ -z "${version}" ]; then
             version="${FALLBACK}"
             echo "Using the golangci-lint-version input: ${version}"
           fi
