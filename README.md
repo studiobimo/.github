@@ -64,7 +64,7 @@ jobs:
         go.mod
         go.sum
         mise.toml
-        .golangci-lint-version
+        mise.lock
 ```
 
 Empty `paths` is the default and runs every time. Every event other than a pull request always
