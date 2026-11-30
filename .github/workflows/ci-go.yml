@@ -4,12 +4,11 @@ name: CI (Go)
 # with the race detector, a vulnerability scan and a build. Repos call it from a thin
 # wrapper, so a fix here lands everywhere at once.
 #
-# go.mod is the source of truth for the Go version. golangci-lint and govulncheck are
-# run with `go run <pkg>@<version>` rather than downloaded as binaries: a linter built
-# with an older Go than the code it reads refuses to run, and building it with the
-# module's own toolchain rules that out. The Go checksum database verifies what is
-# fetched, and the same command works on a developer's machine, so local and CI
-# results match.
+# Go and golangci-lint come from the caller's mise.toml and mise.lock, the same pins its
+# hooks and a developer's machine use, so there is one version of each and local and CI
+# results match. mise.lock records every tool's checksum, and mise refuses to install
+# anything that does not match it. govulncheck is run with `go run`, which the Go checksum
+# database verifies.
 #
 # Nothing here reads a secret, so it is safe on pull requests from forks.
 #
@@ -27,23 +26,11 @@ on:
         type: string
         required: false
         default: .
-      go-version-file:
-        description: File that names the Go version, relative to working-directory.
+      mise-version:
+        description: mise release to install.
         type: string
         required: false
-        default: go.mod
-      golangci-lint-version-file:
-        description: >-
-          File holding the golangci-lint version (for example v2.14.0), relative to
-          working-directory, so local runs and CI share one pin. Empty to disable.
-        type: string
-        required: false
-        default: .golangci-lint-version
-      golangci-lint-version:
-        description: golangci-lint version, used when golangci-lint-version-file does not exist.
-        type: string
-        required: false
-        default: v2.14.0
+        default: '2026.10.0'
       govulncheck-version:
         description: govulncheck version. Empty skips the vulnerability scan.
         type: string
@@ -65,7 +52,7 @@ on:
         required: false
         default: ubuntu-latest
       timeout-minutes:
-        description: Job timeout. The linter compiles from source on a cold cache.
+        description: Job timeout. Tools and modules are downloaded on a cold cache.
         type: number
         required: false
         default: 20
@@ -99,6 +86,10 @@ jobs:
         working-directory: ${{ inputs.working-directory }}
     env:
       PACKAGES: ${{ inputs.packages }}
+      GO_CACHE_PATHS: |
+        ~/go/pkg/mod
+        ~/.cache/go-build
+        ~/.cache/golangci-lint
     steps:
       # Gates every later step, so a skipped check still reports success (see changed-paths).
       - name: Check changed paths
@@ -112,57 +103,41 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
         if: steps.changes.outputs.changed == 'true'
         with:
-          go-version-file: ${{ inputs.working-directory }}/${{ inputs.go-version-file }}
-          # golangci-lint is compiled into the Go build cache, so the key must change when its
-          # version does, or a bump hits the old key and the new build is never saved. The
-          # fallback to go.mod keeps the list valid (no empty path) when the file input is empty.
-          cache-dependency-path: |
-            ${{ inputs.working-directory }}/go.sum
-            ${{ inputs.working-directory }}/go.mod
-            ${{ inputs.working-directory }}/${{ inputs.golangci-lint-version-file || 'go.mod' }}
+          version: ${{ inputs.mise-version }}
+          working_directory: ${{ inputs.working-directory }}
 
-      # One file is the source of truth for the linter version, shared with the
-      # repo's Makefile. The input is the fallback.
-      - name: Resolve the golangci-lint version
-        id: lint
+      # Restored on every run, saved only by a push, as ci-project does: a cache saved on a pull
+      # request is readable by that pull request alone and evicts the shared ones.
+      - name: Restore the Go caches
+        id: cache
         if: steps.changes.outputs.changed == 'true'
-        env:
-          VERSION_FILE: ${{ inputs.golangci-lint-version-file }}
-          FALLBACK: ${{ inputs.golangci-lint-version }}
-        run: |
-          if [ -n "${VERSION_FILE}" ] && [ -f "${VERSION_FILE}" ]; then
-            version="$(tr -d '[:space:]' < "${VERSION_FILE}")"
-            echo "Using ${VERSION_FILE}: ${version}"
-          else
-            version="${FALLBACK}"
-            echo "Using the golangci-lint-version input: ${version}"
-          fi
-          echo "run=go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${version}" >> "${GITHUB_OUTPUT}"
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.GO_CACHE_PATHS }}
+          key: ci-go-${{ runner.os }}-${{ hashFiles('**/go.sum', '**/mise.lock') }}
+          restore-keys: |
+            ci-go-${{ runner.os }}-
 
       - name: Modules are verified and tidy
         if: steps.changes.outputs.changed == 'true'
         run: |
-          go mod verify
-          go mod tidy -diff
+          mise exec -- go mod verify
+          mise exec -- go mod tidy -diff
 
       - name: Format
         if: steps.changes.outputs.changed == 'true'
-        env:
-          GOLANGCI_LINT: ${{ steps.lint.outputs.run }}
         run: |
-          # shellcheck disable=SC2086 # a command line and a package pattern, split deliberately
-          ${GOLANGCI_LINT} fmt --diff ${PACKAGES}
+          # shellcheck disable=SC2086 # a package pattern, split deliberately
+          mise exec -- golangci-lint fmt --diff ${PACKAGES}
 
       - name: Lint
         if: steps.changes.outputs.changed == 'true'
-        env:
-          GOLANGCI_LINT: ${{ steps.lint.outputs.run }}
         run: |
-          # shellcheck disable=SC2086 # a command line and a package pattern, split deliberately
-          ${GOLANGCI_LINT} run ${PACKAGES}
+          # shellcheck disable=SC2086 # a package pattern, split deliberately
+          mise exec -- golangci-lint run ${PACKAGES}
 
       - name: Test
         if: steps.changes.outputs.changed == 'true'
@@ -170,7 +145,7 @@ jobs:
           TEST_ARGS: ${{ inputs.test-args }}
         run: |
           read -ra args <<< "${TEST_ARGS}"
-          go test "${args[@]}" -covermode=atomic -coverprofile="${RUNNER_TEMP}/coverage.out" "${PACKAGES}"
+          mise exec -- go test "${args[@]}" -covermode=atomic -coverprofile="${RUNNER_TEMP}/coverage.out" "${PACKAGES}"
 
       # Always: a failed run is exactly when the numbers are worth reading.
       - name: Summarise coverage
@@ -185,13 +160,13 @@ jobs:
             echo "### Go test coverage"
             echo
             echo '```text'
-            go tool cover -func="${profile}" | tail -n 1
+            mise exec -- go tool cover -func="${profile}" | tail -n 1
             echo '```'
             echo
             echo "<details><summary>Per function</summary>"
             echo
             echo '```text'
-            go tool cover -func="${profile}"
+            mise exec -- go tool cover -func="${profile}"
             echo '```'
             echo
             echo "</details>"
@@ -201,8 +176,15 @@ jobs:
         if: inputs.govulncheck-version != '' && steps.changes.outputs.changed == 'true'
         env:
           GOVULNCHECK_VERSION: ${{ inputs.govulncheck-version }}
-        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" "${PACKAGES}"
+        run: mise exec -- go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" "${PACKAGES}"
 
       - name: Build
         if: steps.changes.outputs.changed == 'true'
-        run: go build "${PACKAGES}"
+        run: mise exec -- go build "${PACKAGES}"
+
+      - name: Save the Go caches
+        if: github.event_name == 'push' && steps.changes.outputs.changed == 'true' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.GO_CACHE_PATHS }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}

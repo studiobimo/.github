@@ -3,8 +3,8 @@ name: CI
 # Starter: the per-pull-request checks for a Go repo, each a thin caller of a
 # centralized reusable. Copied into your repo and owned by it from then on -- edit freely.
 #
-# ci-go reads the Go version from go.mod and the golangci-lint version from
-# .golangci-lint-version, so both stay pinned in the repo, next to the code.
+# ci-go installs Go and golangci-lint from the repo's mise.toml and mise.lock, the
+# pins its hooks and developers use, so each tool has one version.
 #
 # This is deliberately not path-filtered: a skipped job reports no status, and a
 # required check that never reports blocks the pull request forever.
