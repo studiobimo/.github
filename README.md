@@ -13,7 +13,7 @@ everywhere at once.
 | ----------------------------------------- | ---------------------------------------------------------------------------------- |
 | `.github/workflows/ci-pr.yml`             | Conventional PR title and branch name, PR size limit, Conventional Commits         |
 | `.github/workflows/ci-issue-title.yml`    | Conventional issue titles, with one comment and a label on an issue that fails     |
-| `.github/workflows/ci-java-gradle.yml`    | Java toolchain, Gradle build, test reports and artifacts                           |
+| `.github/workflows/ci-java-gradle.yml`    | Mise-pinned JDK, Gradle build, test reports and artifacts                          |
 | `.github/workflows/ci-go.yml`             | Go modules, formatting, golangci-lint, race tests, coverage, govulncheck and build |
 | `.github/workflows/ci-workflows.yml`      | actionlint, zizmor and shellcheck over a repo's own workflows                      |
 | `.github/workflows/ci-lint.yml`           | A repo's own lefthook hooks, over the whole tree, with the tools mise pins         |

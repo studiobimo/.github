@@ -1,6 +1,6 @@
 name: CI (Java/Gradle)
 
-# The toolchain-level build: set up Java and Gradle, run the tasks, summarise the
+# The toolchain-level build: install the JDK from mise, set up Gradle, run the tasks, summarise the
 # results and keep the artifacts. Repos call it from a thin wrapper and pass the
 # tasks they want, so a fix here lands everywhere at once.
 #
@@ -14,21 +14,11 @@ name: CI (Java/Gradle)
 on:
   workflow_call:
     inputs:
-      java-version:
-        description: JDK version. Ignored when java-version-file exists in the repo.
+      mise-version:
+        description: mise release to install.
         type: string
         required: false
-        default: '25'
-      java-version-file:
-        description: File holding the JDK version, so one file stays the source of truth. Empty to disable.
-        type: string
-        required: false
-        default: .java-version
-      java-distribution:
-        description: JDK distribution understood by actions/setup-java.
-        type: string
-        required: false
-        default: temurin
+        default: '2026.10.0'
       gradle-tasks:
         description: Gradle tasks to run, space separated.
         type: string
@@ -127,23 +117,22 @@ jobs:
         with:
           persist-credentials: false
 
-      # One file is the source of truth for the JDK version, shared with jenv,
-      # mise, asdf and Gradle's toolchain. The input is the fallback.
-      - name: Resolve the JDK version
-        id: java
+      # The JDK comes from the caller's mise.toml and mise.lock, the same pin its hooks and a
+      # developer's machine use. mise refuses to install anything that does not match the lock.
+      - uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
         if: steps.changes.outputs.changed == 'true'
-        env:
-          VERSION_FILE: ${{ inputs.java-version-file }}
-          FALLBACK: ${{ inputs.java-version }}
+        with:
+          version: ${{ inputs.mise-version }}
+
+      # Gradle and its wrapper read JAVA_HOME, so point it at the pinned JDK explicitly rather
+      # than trusting whatever java is first on PATH. Fails if mise.toml pins no java.
+      - name: Use the JDK pinned in mise
+        if: steps.changes.outputs.changed == 'true'
         run: |
-          if [ -n "${VERSION_FILE}" ] && [ -f "${VERSION_FILE}" ]; then
-            version="$(tr -d '[:space:]' < "${VERSION_FILE}")"
-            echo "Using ${VERSION_FILE}: ${version}"
-          else
-            version="${FALLBACK}"
-            echo "Using the java-version input: ${version}"
-          fi
-          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+          java_home="$(mise where java)"
+          echo "JAVA_HOME=${java_home}" >> "${GITHUB_ENV}"
+          echo "${java_home}/bin" >> "${GITHUB_PATH}"
+          "${java_home}/bin/java" -version
 
       # `$/` is GitHub's self-repository form: it resolves to THIS repo at the exact
       # commit this workflow is running, so the action always matches the version the
@@ -151,8 +140,7 @@ jobs:
       - uses: $/.github/actions/setup-java-gradle
         if: steps.changes.outputs.changed == 'true'
         with:
-          java-version: ${{ steps.java.outputs.version }}
-          java-distribution: ${{ inputs.java-distribution }}
+          setup-java: 'false'
 
       - name: Install a virtual display
         if: inputs.xvfb && steps.changes.outputs.changed == 'true'

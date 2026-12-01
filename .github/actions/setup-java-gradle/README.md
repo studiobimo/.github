@@ -6,6 +6,7 @@ Temurin JDK plus Gradle, with wrapper validation and branch-aware caching.
 
 | Input               | Default   | Description                                                                          |
 | ------------------- | --------- | ------------------------------------------------------------------------------------ |
+| `setup-java`        | `true`    | Install the JDK with `actions/setup-java`. `"false"` when one is already on `PATH`.  |
 | `java-version`      | `25`      | JDK version. Prefer passing a `.java-version` file's contents.                       |
 | `java-distribution` | `temurin` | Any distribution `actions/setup-java` understands.                                   |
 | `validate-wrapper`  | `true`    | Check `gradle-wrapper.jar` against the known-good checksums, before Gradle runs.     |
