@@ -17,6 +17,10 @@ name: ci-pr
 #
 # Nothing here reads a secret, and the pull request's code is only ever read as
 # data, by git and by the YAML parser, never executed.
+#
+# Lean private repositories: on a private repository this workflow is skipped unless asked for
+# (a dispatch, the `ci:full` label, a release or Dependabot pull request) or the caller passes
+# `lean-private: false`; a public repository always runs it. See README.md.
 
 on:
   workflow_call:
@@ -31,6 +35,14 @@ on:
         type: boolean
         required: false
         default: true
+      lean-private:
+        description: >-
+          On a private repository, run only when asked for: a `workflow_dispatch`, the `ci:full`
+          label, a release pull request or a Dependabot one. Anything else skips the job, which
+          bills nothing. Public repositories always run. `false` turns the gate off.
+        type: boolean
+        required: false
+        default: true
 
 permissions: {}
 
@@ -42,10 +54,22 @@ jobs:
     # not need a runner at all. `edited` also fires when only the body or base changes --
     # release-please and Dependabot rewrite theirs on every push -- and nothing checked
     # reads the body, so it re-runs only when the title or the base branch changed.
+    # Lean private gate (README.md, "Lean private repositories"): on a private repository this
+    # runs only when asked for -- a dispatch, the full label, a release or Dependabot pull
+    # request -- or when the caller sets `lean-private: false`. A public repository always
+    # runs. Skipped at job level, so no runner is allocated and nothing is billed.
+    # (Dependabot is in the gate for uniformity; it is excluded again just below.)
     if: >-
-      ${{ github.actor != 'dependabot[bot]'
+      (!github.event.repository.private
+       || !inputs.lean-private
+       || github.event_name == 'workflow_dispatch'
+       || contains(github.event.pull_request.labels.*.name, 'ci:full')
+       || startsWith(github.head_ref, 'release/')
+       || startsWith(github.head_ref, 'release-please--')
+       || github.event.pull_request.user.login == 'dependabot[bot]')
+      && github.actor != 'dependabot[bot]'
       && (github.event.action != 'edited'
-      || github.event.changes.title || github.event.changes.base) }}
+      || github.event.changes.title || github.event.changes.base)
     runs-on: ubuntu-latest
     # Each check is seconds of work; a hung one should not hold a runner for six hours.
     timeout-minutes: 10

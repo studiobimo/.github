@@ -216,6 +216,51 @@ jobs:
       workflow: ci.yml
 ```
 
+### Lean private repositories
+
+GitHub Free gives a private repository 2,000 Actions minutes a month and no rulesets, so no check
+there is required and a skipped one blocks nothing. Public repositories are free. So the PR checks
+of a private repository run on a developer's machine, as the lefthook hooks, and the minutes go to
+releases and automation. `ci-project`, `ci-repo-health`, `ci-pr`, `ci-lint`, `ci-go`,
+`ci-java-gradle`, `ci-issue-title` and the `title` job of `ci-pr-events` carry a gate for it,
+on the job itself, so a skipped run allocates no runner and bills nothing. In `ci-project` the
+gate is on `baseline`, and `validate` skips with it.
+
+On a private repository a gated job runs only when one of these holds, and is skipped otherwise:
+
+| What happened                                                           | Runs on a private repo |
+| ----------------------------------------------------------------------- | ---------------------- |
+| A pull request, with no reason below                                    | No                     |
+| A push or a merge group                                                 | No                     |
+| An issue is opened, edited or reopened (`ci-issue-title`)               | No                     |
+| `workflow_dispatch` (Run workflow, or `ci:full` through `ci-pr-events`) | Yes                    |
+| The pull request carries `ci:full` (`full-label` in `ci-project`)       | Yes                    |
+| A release pull request: `release/*` or `release-please--*`              | Yes                    |
+| A pull request from Dependabot                                          | Yes                    |
+| The caller passes `lean-private: false`                                 | Yes, always            |
+
+A public repository always runs everything, as before. Two jobs are not gated on purpose:
+`request` in `ci-pr-events`, which is how the `ci:full` label dispatches the caller's CI, and
+everything that releases or deploys (`release-please`, `semantic-release`, `promote-release`,
+`publish-*`), plus `ci-template-drift`, `ci-tools-outdated`, `ci-workflows` and `ci-gitleaks`. A private repo
+that has hooks calls `ci-lint` instead of the last two anyway.
+
+To force a run, add the `ci:full` label (the caller's `pr-events.yml` then dispatches `ci.yml`
+with `full=true`) or press Run workflow on a caller that declares `workflow_dispatch`. A caller's
+other workflows only re-run on the next push, or on a dispatch of their own. To opt out, pass the
+input in each call:
+
+```yaml
+jobs:
+  ci:
+    uses: studiobimo/.github/.github/workflows/ci-project.yml@v1
+    with:
+      lean-private: false
+```
+
+The gate reads `github.event.repository.private`, which every event payload carries. If it is
+missing, the repository counts as public and the job runs.
+
 ## Composite actions
 
 | Action                              | What it does                                                           |

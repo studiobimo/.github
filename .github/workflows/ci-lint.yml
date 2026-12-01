@@ -17,6 +17,10 @@ name: ci-lint
 #       uses: studiobimo/.github/.github/workflows/ci-lint.yml@v1
 #       with:
 #         exclude: spotless
+#
+# Lean private repositories: on a private repository this workflow is skipped unless asked for
+# (a dispatch, the `ci:full` label, a release or Dependabot pull request) or the caller passes
+# `lean-private: false`; a public repository always runs it. See README.md.
 
 on:
   workflow_call:
@@ -53,6 +57,14 @@ on:
         type: string
         required: false
         default: ''
+      lean-private:
+        description: >-
+          On a private repository, run only when asked for: a `workflow_dispatch`, the `ci:full`
+          label, a release pull request or a Dependabot one. Anything else skips the job, which
+          bills nothing. Public repositories always run. `false` turns the gate off.
+        type: boolean
+        required: false
+        default: true
 
 permissions: {}
 
@@ -61,6 +73,18 @@ jobs:
     # The rulesets require `lint / hooks`: the caller's job, then this name. Renaming
     # it strands every open pull request waiting on a check that never reports.
     name: hooks
+    # Lean private gate (README.md, "Lean private repositories"): on a private repository this
+    # runs only when asked for -- a dispatch, the full label, a release or Dependabot pull
+    # request -- or when the caller sets `lean-private: false`. A public repository always
+    # runs. Skipped at job level, so no runner is allocated and nothing is billed.
+    if: >-
+      !github.event.repository.private
+      || !inputs.lean-private
+      || github.event_name == 'workflow_dispatch'
+      || contains(github.event.pull_request.labels.*.name, 'ci:full')
+      || startsWith(github.head_ref, 'release/')
+      || startsWith(github.head_ref, 'release-please--')
+      || github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:

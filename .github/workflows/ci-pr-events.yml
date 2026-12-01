@@ -23,6 +23,9 @@ name: ci-pr-events
 # run again through workflow_dispatch: it is the one event a GITHUB_TOKEN may trigger. That
 # workflow needs `workflow_dispatch: inputs: full: {type: boolean}`, and must pass it to
 # ci-project's `full` input.
+#
+# Lean private repositories: on a private repository the `title` job follows the same gate as
+# ci-pr (README.md); `request` never does, so the `ci:full` label always dispatches CI.
 
 on:
   workflow_call:
@@ -47,6 +50,14 @@ on:
         type: boolean
         required: false
         default: true
+      lean-private:
+        description: >-
+          On a private repository, run only when asked for: a `workflow_dispatch`, the pull request
+          label named by `full-label`, a release pull request or a Dependabot one. Anything else skips the job, which
+          bills nothing. Public repositories always run. `false` turns the gate off.
+        type: boolean
+        required: false
+        default: true
 
 permissions: {}
 
@@ -55,10 +66,19 @@ jobs:
     name: title
     # `edited` also fires when only the body changes, which release-please and Dependabot do on
     # every push; nothing checked reads the body. Dependabot's pull requests are not linted.
+    # Lean private gate, as in ci-pr (README.md, "Lean private repositories"). It is not on
+    # `request` below: that job is how the full label dispatches CI on demand, and costs seconds.
+    # This workflow never runs on a dispatch, so that clause is left out.
     if: >-
-      ${{ github.event.action == 'edited'
+      (!github.event.repository.private
+       || !inputs.lean-private
+       || contains(github.event.pull_request.labels.*.name, inputs.full-label)
+       || startsWith(github.head_ref, 'release/')
+       || startsWith(github.head_ref, 'release-please--')
+       || github.event.pull_request.user.login == 'dependabot[bot]')
+      && github.event.action == 'edited'
       && github.event.changes.title
-      && github.actor != 'dependabot[bot]' }}
+      && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

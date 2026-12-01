@@ -40,6 +40,11 @@ name: ci-project
 # caller input is involved. validate always asks for `packages: read`, because job permissions cannot be conditional, and a
 # reusable job cannot be granted more than its caller gave. EVERY caller must therefore grant
 # `packages: read` on its `ci` job (project-template v0.14.2 does), or the run fails to start.
+#
+# Lean private repositories: on a private repository, baseline (and so validate, which needs
+# it) is skipped unless asked for: a dispatch, the `full-label` label, a release or Dependabot
+# pull request, or `lean-private: false` from the caller. A public repository always runs.
+# See README.md ("Lean private repositories").
 
 on:
   workflow_call:
@@ -137,6 +142,14 @@ on:
         type: string
         required: false
         default: ubuntu-latest
+      lean-private:
+        description: >-
+          On a private repository, run only when asked for: a `workflow_dispatch`, the pull request
+          label named by `full-label`, a release pull request or a Dependabot one. Anything else skips the job, which
+          bills nothing. Public repositories always run. `false` turns the gate off.
+        type: boolean
+        required: false
+        default: true
     outputs:
       validate:
         description: "'true' when validate ran, 'false' when it was deferred or not applicable."
@@ -151,6 +164,19 @@ jobs:
   baseline:
     # Part of the required check name `ci / baseline`; renaming it strands open pull requests.
     name: baseline
+    # Lean private gate (README.md, "Lean private repositories"): on a private repository this
+    # runs only when asked for -- a dispatch, the full label, a release or Dependabot pull
+    # request -- or when the caller sets `lean-private: false`. A public repository always
+    # runs. Skipped at job level, so no runner is allocated and nothing is billed.
+    # validate needs baseline, so it is skipped with it.
+    if: >-
+      !github.event.repository.private
+      || !inputs.lean-private
+      || github.event_name == 'workflow_dispatch'
+      || contains(github.event.pull_request.labels.*.name, inputs.full-label)
+      || startsWith(github.head_ref, 'release/')
+      || startsWith(github.head_ref, 'release-please--')
+      || github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
