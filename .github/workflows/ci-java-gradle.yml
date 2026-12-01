@@ -129,7 +129,10 @@ jobs:
       - name: Use the JDK pinned in mise
         if: steps.changes.outputs.changed == 'true'
         run: |
-          java_home="$(mise where java)"
+          if ! java_home="$(mise where java 2>/dev/null)"; then
+            echo "::error title=No JDK pinned::mise.toml pins no java. Add a java entry under [tools] and run \`mise lock\`; ci-java-gradle no longer reads .java-version."
+            exit 1
+          fi
           echo "JAVA_HOME=${java_home}" >> "${GITHUB_ENV}"
           echo "${java_home}/bin" >> "${GITHUB_PATH}"
           "${java_home}/bin/java" -version
