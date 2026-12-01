@@ -24,6 +24,9 @@ name: ci-issue-title
 #         contents: read
 #         issues: write
 #       uses: studiobimo/.github/.github/workflows/ci-issue-title.yml@v1
+#
+# Lean private repositories: on a private repository this is skipped unless the caller passes
+# `lean-private: false`; a public repository always runs it. See README.md.
 
 on:
   workflow_call:
@@ -33,6 +36,13 @@ on:
         type: string
         required: false
         default: needs-conventional-title
+      lean-private:
+        description: >-
+          On a private repository, issue titles are not checked: the job is skipped and bills
+          nothing. Public repositories always run. `false` turns the gate off.
+        type: boolean
+        required: false
+        default: true
 
 permissions: {}
 
@@ -41,9 +51,13 @@ jobs:
     name: Conventional title
     # Bots title their own issues (ci-template-drift's tracking issue among them), and an
     # edit that leaves the title alone has nothing new to check.
+    # Lean private gate (README.md, "Lean private repositories"): an issue has no label, branch
+    # or dispatch to ask with, so a private repository skips this unless the caller sets
+    # `lean-private: false`. A public repository always runs.
     if: >-
-      ${{ github.event.issue.user.type != 'Bot'
-      && (github.event.action != 'edited' || github.event.changes.title) }}
+      (!github.event.repository.private || !inputs.lean-private)
+      && github.event.issue.user.type != 'Bot'
+      && (github.event.action != 'edited' || github.event.changes.title)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
