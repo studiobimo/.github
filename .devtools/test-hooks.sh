@@ -23,7 +23,7 @@ trap 'rm -rf "${work}"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
-unset BRANCH_NAME PR_BASE PR_HEAD PR_MAX_FILES PR_PROMOTION PR_EXCLUDE
+unset BRANCH_NAME PR_BASE PR_HEAD PR_MAX_FILES PR_PROMOTION PR_EXCLUDE PR_NO_FETCH
 
 # The repository sits beside the message fixtures, not around them, so
 # `git add .` below never sweeps them into a commit.
@@ -147,6 +147,39 @@ git update-ref -d refs/remotes/origin/main
 expect fail "fails when a named base is missing" "${size}" --base no-such-branch
 git branch --quiet -m main trunk
 expect pass "skips when a guessed base is missing" "${size}"
+
+# origin's copy of the base only moves on a fetch. Here origin/main is stale by the five files main
+# gained, and the branch was cut from the newer main, so only the one file is the branch's own.
+git init --quiet --bare --initial-branch=main "${work}/size-origin.git"
+git clone --quiet "${work}/size-origin.git" "${work}/size-a" 2>/dev/null
+git clone --quiet "${work}/size-origin.git" "${work}/size-b" 2>/dev/null
+(
+    cd "${work}/size-a"
+    git commit --quiet --allow-empty -m 'chore: initial commit'
+    git push --quiet origin main 2>/dev/null
+)
+(
+    cd "${work}/size-b"
+    git pull --quiet origin main 2>/dev/null
+    git remote set-head origin main >/dev/null
+)
+(
+    cd "${work}/size-a"
+    add_files 5 gained
+    git push --quiet origin main 2>/dev/null
+)
+cd "${work}/size-b"
+git fetch --quiet origin main:refs/heads/fresh
+git switch --quiet -c feat/after-gain fresh
+add_files 1 own
+stale_origin() { git update-ref refs/remotes/origin/main "$(git rev-parse HEAD~2)"; }
+stale_origin
+expect fail "counts the stale base when PR_NO_FETCH is set" env PR_NO_FETCH=1 "${size}" --max 2 --base main
+stale_origin
+expect pass "fetches a stale origin base before counting" "${size}" --max 2 --base main
+stale_origin
+expect pass "fetches the base it worked out" "${size}" --max 2
+cd "${work}/repo"
 
 echo "prune-merged-branches"
 prune="${here}/prune-merged-branches.sh"

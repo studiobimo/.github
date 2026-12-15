@@ -11,7 +11,10 @@
 #
 # Either way a stacked branch is measured against the layer below it, so each
 # layer is counted on its own rather than accumulating the whole stack. On a
-# pull request GitHub has already set the base to the parent branch. PR_PROMOTION=true skips
+# pull request GitHub has already set the base to the parent branch. A base read from origin is
+# fetched first, since origin's copy only moves on a fetch and a stale one counts everything the
+# base gained since as this branch's own; PR_NO_FETCH=1 skips that, and an offline or failed fetch
+# falls back to what is there. PR_PROMOTION=true skips
 # the count, for a promotion pull request (see above).
 #
 # PR_EXCLUDE is a space-separated list of paths (or pathspecs) left out of the count, for files
@@ -108,6 +111,19 @@ if [[ -z "${base}" ]]; then
     [[ -n "${base}" ]] || base="$(pr_base)"
     [[ -n "${base}" ]] || base="${default}"
 fi
+
+# Bring origin's copy of the base up to date. Best effort: a fetch that fails (offline, no origin,
+# a local-only branch) leaves the ref as it was. A commit SHA, which ci-pr passes, needs no fetch,
+# and neither does a stack's parent, which is read locally.
+fetch_base() {
+    local name="${base#origin/}"
+    [[ -z "${PR_NO_FETCH:-}" && "${stacked}" != true ]] || return 0
+    [[ ! "${name}" =~ ^[0-9a-f]{40}$ ]] || return 0
+    git remote get-url origin >/dev/null 2>&1 || return 0
+    GIT_TERMINAL_PROMPT=0 git fetch --quiet --no-tags origin \
+        "+refs/heads/${name}:refs/remotes/origin/${name}" >/dev/null 2>&1 || true
+}
+fetch_base
 
 # Nobody commits to the default branch, or to develop, locally, so the local
 # copy is as old as the last pull. A branch cut from a fresher origin then counts
