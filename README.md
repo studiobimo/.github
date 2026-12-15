@@ -309,7 +309,9 @@ PR_BASE=main lefthook run pre-push --job pr-size
 ```
 
 `PR_MAX_FILES` changes the limit. Without `PR_BASE` the base is the branch below this one in a
-`gh stack`, else the remote's default branch.
+`gh stack`, else the remote's default branch. A base read from `origin` is fetched first, so a
+stale remote-tracking ref cannot count what the base gained since as the branch's own; offline, or
+with `PR_NO_FETCH=1`, the ref is used as it is.
 
 `org.yml` also tidies up after a merge. On the default branch, `post-merge` runs
 [`prune-merged-branches.sh`](.devtools/prune-merged-branches.sh), which deletes the local branches
