@@ -54,6 +54,13 @@ on:
         type: number
         required: false
         default: 20
+      pr-exclude:
+        description: >-
+          Space-separated paths or pathspecs left out of the file count, for generated files
+          nobody reviews line by line, such as screenshots. Empty counts everything.
+        type: string
+        required: false
+        default: ''
       check-commits:
         description: Also require every commit in the branch to be a Conventional Commit.
         type: boolean
@@ -244,6 +251,7 @@ jobs:
           base-ref: ${{ fromJSON(steps.policy.outputs.pull-request).base_ref }}
           head-repo: ${{ fromJSON(steps.policy.outputs.pull-request).head_repo }}
           max-files: ${{ inputs.max-files }}
+          pr-exclude: ${{ inputs.pr-exclude }}
           check-commits: ${{ inputs.check-commits }}
 
       # Installs mise, then the caller's tools; see ci-lint.yml for why the lockfile matters.
