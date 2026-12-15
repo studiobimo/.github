@@ -23,7 +23,7 @@ trap 'rm -rf "${work}"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
-unset BRANCH_NAME PR_BASE PR_HEAD PR_MAX_FILES PR_PROMOTION PR_NO_FETCH
+unset BRANCH_NAME PR_BASE PR_HEAD PR_MAX_FILES PR_PROMOTION PR_EXCLUDE PR_NO_FETCH
 
 # The repository sits beside the message fixtures, not around them, so
 # `git add .` below never sweeps them into a commit.
@@ -105,6 +105,17 @@ expect fail "honours PR_MAX_FILES" env PR_MAX_FILES=19 "${size}"
 
 git switch --quiet -c feat/big
 add_files 1 big
+git switch --quiet feat/small
+git switch --quiet -c feat/shots
+mkdir screenshots
+for i in 1 2 3; do echo "$i" >"screenshots/$i.png"; done
+git add . && git commit --quiet -m "feat: add screenshots"
+expect fail "counts screenshots when PR_EXCLUDE is unset" "${size}" --base main --head feat/shots
+expect pass "leaves PR_EXCLUDE paths out of the count" env PR_EXCLUDE=screenshots "${size}" --base main --head feat/shots
+expect pass "takes several PR_EXCLUDE entries and globs" env "PR_EXCLUDE=docs screenshots/*.png" "${size}" --base main --head feat/shots
+expect fail "still counts what PR_EXCLUDE does not match" env PR_EXCLUDE=elsewhere "${size}" --base main --head feat/shots
+git switch --quiet feat/small
+git switch --quiet feat/big
 expect fail "blocks 21 files, base worked out" "${size}"
 expect fail "blocks 21 files, explicit refs" "${size}" --base main --head feat/big
 expect pass "skips a promotion pull request" env PR_PROMOTION=true "${size}" --base main --head feat/big

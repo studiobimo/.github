@@ -16,6 +16,9 @@
 # base gained since as this branch's own; PR_NO_FETCH=1 skips that, and an offline or failed fetch
 # falls back to what is there. PR_PROMOTION=true skips
 # the count, for a promotion pull request (see above).
+#
+# PR_EXCLUDE is a space-separated list of paths (or pathspecs) left out of the count, for files
+# nobody reviews line by line, such as screenshots a script retakes. Empty by default.
 set -euo pipefail
 
 # A promotion carries commits that each passed this check in their own pull request, so
@@ -147,20 +150,39 @@ fi
 # The merge base, not the tip: files the base gained since the branch started
 # are not this PR's doing.
 merge_base="$(git merge-base "${base_ref}" "${head_resolved}")"
-files="$(git diff --name-only "${merge_base}" "${head_resolved}")"
+
+# Each PR_EXCLUDE entry becomes an `:(exclude)` pathspec. Unquoted on purpose: the list is split on
+# whitespace, and noglob keeps a `*` in an entry for git to match rather than the shell.
+exclude=()
+set -f
+for entry in ${PR_EXCLUDE:-}; do
+    exclude+=(":(exclude)${entry}")
+done
+set +f
+
+files="$(git diff --name-only "${merge_base}" "${head_resolved}" -- . ${exclude[@]+"${exclude[@]}"})"
 if [[ -z "${files}" ]]; then
     count=0
 else
     count="$(wc -l <<<"${files}" | tr -d ' ')"
 fi
 
+skipped=""
+if ((${#exclude[@]} > 0)); then
+    skipped="$(git diff --name-only "${merge_base}" "${head_resolved}" | grep -vxFf <(printf '%s\n' "${files}") || true)"
+fi
+skipped_count=0
+[[ -z "${skipped}" ]] || skipped_count="$(wc -l <<<"${skipped}" | tr -d ' ')"
+note=""
+((skipped_count == 0)) || note=" (${skipped_count} excluded by PR_EXCLUDE)"
+
 if ((count <= max)); then
-    echo "✔ ${count}/${max} files changed vs ${base_ref}"
+    echo "✔ ${count}/${max} files changed vs ${base_ref}${note}"
     exit 0
 fi
 
 cat >&2 <<MSG
-✖ This branch changes ${count} files vs ${base_ref} (max ${max}).
+✖ This branch changes ${count} files vs ${base_ref} (max ${max})${note}.
 
     Split it into a stack of smaller PRs:
     gh extension install github/gh-stack   # once
@@ -175,4 +197,8 @@ cat >&2 <<MSG
 MSG
 printf '\nFiles changed:\n' >&2
 printf '%s\n' "${files}" >&2
+if [[ -n "${skipped}" ]]; then
+    printf '\nNot counted (PR_EXCLUDE):\n' >&2
+    printf '%s\n' "${skipped}" >&2
+fi
 exit 1

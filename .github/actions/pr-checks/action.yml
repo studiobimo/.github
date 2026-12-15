@@ -37,6 +37,12 @@ inputs:
     description: Most files a single pull request may change.
     required: false
     default: '20'
+  pr-exclude:
+    description: >-
+      Space-separated paths or pathspecs left out of the file count, for generated files nobody
+      reviews line by line, such as screenshots. Empty counts everything.
+    required: false
+    default: ''
   check-commits:
     description: Also require every commit in the branch to be a Conventional Commit.
     required: false
@@ -78,6 +84,7 @@ runs:
         BASE: ${{ inputs.base-sha }}
         HEAD: ${{ inputs.head-sha }}
         MAX: ${{ inputs.max-files }}
+        PR_EXCLUDE: ${{ inputs.pr-exclude }}
         # A release/v* branch of this repository into the default branch: the pull request
         # promote-release.yml opens. A fork's branch of the same name is measured like any other.
         PR_PROMOTION: ${{ startsWith(inputs.branch, 'release/v') && inputs.base-ref == github.event.repository.default_branch && inputs.head-repo == github.repository }}

@@ -308,7 +308,10 @@ BRANCH_NAME=feat/new-thing lefthook run pre-push --job branch-name
 PR_BASE=main lefthook run pre-push --job pr-size
 ```
 
-`PR_MAX_FILES` changes the limit. Without `PR_BASE` the base is the branch below this one in a
+`PR_MAX_FILES` changes the limit. `PR_EXCLUDE`, a space-separated list of paths or pathspecs
+(`PR_EXCLUDE="screenshots docs/*.png"`), leaves files out of the count, for generated ones nobody
+reviews line by line; it is empty by default, and a failure lists what it left out. `ci-pr` takes
+the same list as its `pr-exclude` input. Without `PR_BASE` the base is the branch below this one in a
 `gh stack`, else the remote's default branch. A base read from `origin` is fetched first, so a
 stale remote-tracking ref cannot count what the base gained since as the branch's own; offline, or
 with `PR_NO_FETCH=1`, the ref is used as it is.
@@ -333,6 +336,7 @@ jobs:
     uses: studiobimo/.github/.github/workflows/ci-pr.yml@v1
     with:
       max-files: 20
+      pr-exclude: screenshots # optional: paths not counted towards max-files
 ```
 
 `ci-pr` lints the pull request title and every commit with

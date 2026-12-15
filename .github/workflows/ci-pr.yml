@@ -30,6 +30,13 @@ on:
         type: number
         required: false
         default: 20
+      pr-exclude:
+        description: >-
+          Space-separated paths or pathspecs left out of the file count, for generated files
+          nobody reviews line by line, such as screenshots. Empty counts everything.
+        type: string
+        required: false
+        default: ''
       check-commits:
         description: Also require every commit in the branch to be a Conventional Commit.
         type: boolean
@@ -98,4 +105,5 @@ jobs:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
           max-files: ${{ inputs.max-files }}
+          pr-exclude: ${{ inputs.pr-exclude }}
           check-commits: ${{ inputs.check-commits }}
